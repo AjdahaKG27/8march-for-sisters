@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>С 8 Марта</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Playfair+Display:ital,wght@0,400;1,400&display=swap');
+
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #0a0608;
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    cursor: none;
+  }
+
+  #bg-canvas {
+    position: fixed; inset: 0; z-index: 0;
+    width: 100%; height: 100%;
+  }
+
+  #heart-canvas {
+    position: fixed; inset: 0; z-index: 1;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+
+  #petals-canvas {
+    position: fixed; inset: 0; z-index: 2;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+
+  #ui {
+    position: fixed; inset: 0; z-index: 3;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+
+  .text-container {
+    text-align: center;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 2.4s cubic-bezier(0.16,1,0.3,1), transform 2.4s cubic-bezier(0.16,1,0.3,1);
+    position: relative;
+  }
+  .text-container.visible { opacity: 1; transform: translateY(0); }
+
+  .main-date {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(3.2rem, 10vw, 7rem);
+    font-weight: 400;
+    font-style: italic;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    background: linear-gradient(135deg, #f5c6d0 0%, #fde8c0 38%, #f7b8c8 65%, #e8d5f0 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    filter: drop-shadow(0 0 32px rgba(255,200,200,0.35));
+    animation: textBreathe 5s ease-in-out infinite;
+  }
+
+  .main-sub {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: clamp(1.3rem, 4.5vw, 2.6rem);
+    font-weight: 300;
+    font-style: italic;
+    letter-spacing: 0.18em;
+    color: rgba(255, 230, 230, 0.88);
+    margin-top: 0.55em;
+    text-shadow: 0 0 40px rgba(255,180,180,0.4);
+  }
+
+  .signature {
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 2s cubic-bezier(0.16,1,0.3,1) 0.5s, transform 2s cubic-bezier(0.16,1,0.3,1) 0.5s;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: clamp(1rem, 3vw, 1.5rem);
+    font-weight: 300;
+    font-style: italic;
+    letter-spacing: 0.22em;
+    color: rgba(255,210,220,0.62);
+    margin-top: 2.8em;
+    text-shadow: 0 0 24px rgba(255,160,180,0.3);
+  }
+  .signature.visible { opacity: 1; transform: translateY(0); }
+
+  @keyframes textBreathe {
+    0%,100% { filter: drop-shadow(0 0 28px rgba(255,200,200,0.3)); }
+    50% { filter: drop-shadow(0 0 54px rgba(255,200,200,0.55)); }
+  }
+
+  #cursor {
+    position: fixed; z-index: 9999;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: rgba(255,220,230,0.9);
+    box-shadow: 0 0 12px rgba(255,180,200,0.8), 0 0 24px rgba(255,160,180,0.4);
+    pointer-events: none;
+    transform: translate(-50%,-50%);
+    transition: width 0.2s, height 0.2s, background 0.2s;
+  }
+
+  #touch-hint {
+    position: fixed; bottom: 6vw; left: 0; right: 0;
+    text-align: center; z-index: 10;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: clamp(0.72rem, 2.2vw, 1rem);
+    letter-spacing: 0.28em;
+    color: rgba(255,210,225,0.32);
+    font-style: italic;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 1.5s ease;
+  }
+  #touch-hint.visible { opacity: 1; }
+</style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+<canvas id="heart-canvas"></canvas>
+<canvas id="petals-canvas"></canvas>
+
+<div id="ui">
+  <div class="text-container" id="mainText">
+    <div class="main-date">С 8 Марта 💐</div>
+    <div class="main-sub">Любимой сестре</div>
+  </div>
+  <div class="signature" id="signature">С любовью ❤️</div>
+</div>
+
+<div id="cursor"></div>
+<div id="touch-hint" id="touchHint">прикоснись к экрану</div>
+
+<script>
+(function(){
+"use strict";
+
+// ── Utilities ──────────────────────────────────────────────
+const PI2 = Math.PI * 2;
+const lerp = (a,b,t) => a + (b-a)*t;
+const clamp = (v,mn,mx) => Math.min(mx, Math.max(mn,v));
+const rand = (a,b) => a + Math.random()*(b-a);
+const randInt = (a,b) => Math.floor(rand(a,b));
+const easeOut3 = t => 1 - Math.pow(1-t,3);
+const easeInOut = t => t<0.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2;
+
+// ── Canvas setup ───────────────────────────────────────────
+const bgC  = document.getElementById('bg-canvas');
+const hC   = document.getElementById('heart-canvas');
+const pC   = document.getElementById('petals-canvas');
+const bgX  = bgC.getContext('2d');
+const hX   = hC.getContext('2d');
+const pX   = pC.getContext('2d');
+
+let W, H, DPR;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  [bgC,hC,pC].forEach(c => {
+    c.width  = W * DPR; c.height = H * DPR;
+    c.style.width  = W + 'px'; c.style.height = H + 'px';
+  });
+  [bgX,hX,pX].forEach(x => x.scale(DPR,DPR));
+}
+resize();
+window.addEventListener('resize', () => { resize(); rebuildHeartPts(); });
+
+// ── Device perf tier ───────────────────────────────────────
+const isMobile = /Mobi|Android/i.test(navigator.userAgent);
+const TIER = isMobile ? 0.55 : 1;
+
+// ── Mouse / touch ──────────────────────────────────────────
+let mx = W/2, my = H/2;
+let tx = W/2, ty = H/2; // smooth target
+let cursor = document.getElementById('cursor');
+
+document.addEventListener('mousemove', e => {
+  mx = e.clientX; my = e.clientY;
+  cursor.style.left = mx+'px'; cursor.style.top = my+'px';
+  spawnCursorDust(mx,my);
+});
+document.addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  mx = t.clientX; my = t.clientY;
+}, {passive:true});
+document.addEventListener('click', e => onTap(e.clientX, e.clientY));
+document.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  onTap(t.clientX, t.clientY);
+}, {passive:true});
+
+function onTap(x,y) {
+  spawnTapBurst(x,y);
+}
+
+// ── Timeline ───────────────────────────────────────────────
+let elapsed = 0;
+const T = {
+  fogStart:    0,
+  lightStart:  2.2,
+  heartStart:  4.0,
+  heartEnd:    8.5,
+  bloomStart:  8.8,
+  textStart:   10.2,
+  sigStart:    13.0,
+  hintStart:   14.5,
+};
+
+// ── Background fog particles ───────────────────────────────
+const FOG_N = Math.floor(120 * TIER);
+const fog = [];
+for(let i=0;i<FOG_N;i++) fog.push({
+  x: rand(0,1), y: rand(0,1),
+  z: rand(0.1,1),        // depth
+  r: rand(1,4.5),
+  vx: rand(-0.00008,0.00008),
+  vy: rand(-0.00006,0.00005),
+  a: rand(0.03,0.15),
+  phase: rand(0,PI2),
+  speed: rand(0.4,1.2),
+  hue: rand(320,355),
+});
+
+// ── Dust cursor trail ──────────────────────────────────────
+const dust = [];
+function spawnCursorDust(x,y) {
+  if(elapsed < T.lightStart) return;
+  const n = randInt(1,3);
+  for(let i=0;i<n;i++) dust.push({
+    x, y,
+    vx: rand(-0.6,0.6), vy: rand(-1.2,0.1),
+    r: rand(0.8,2.2),
+    life: 1, decay: rand(0.02,0.04),
+    hue: rand(320,50), sat: rand(70,100),
+  });
+}
+
+// ── Heart form ─────────────────────────────────────────────
+let heartPts = [];
+function heartXY(t) {
+  // parametric heart
+  const x = 16*Math.pow(Math.sin(t),3);
+  const y = -(13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t));
+  return {x,y};
+}
+
+function rebuildHeartPts() {
+  heartPts = [];
+  const S = Math.min(W,H) * 0.27;
+  const cx = W/2, cy = H/2 - H*0.04;
+  const N = Math.floor(700 * TIER);
+  for(let i=0;i<N;i++) {
+    const t = (i/N)*PI2;
+    const {x,y} = heartXY(t);
+    heartPts.push({ tx: cx + x*(S/17), ty: cy + y*(S/17) });
+  }
+}
+rebuildHeartPts();
+
+// ── Heart particles ────────────────────────────────────────
+const HP_N = Math.floor(700 * TIER);
+const hp = [];
+function initHeartParticles() {
+  for(let i=0;i<HP_N;i++) {
+    const angle = rand(0,PI2);
+    const dist  = rand(0, Math.min(W,H)*0.6);
+    hp.push({
+      x: W/2 + Math.cos(angle)*dist,
+      y: H/2 + Math.sin(angle)*dist,
+      tx: 0, ty: 0,          // target (heart point)
+      r: rand(0.8,2.6),
+      hue: rand(320,390),
+      sat: rand(60,100),
+      lit: rand(70,95),
+      a: rand(0.4,0.9),
+      phase: rand(0,PI2),
+      gathered: false,
+    });
+  }
+  // assign targets
+  for(let i=0;i<HP_N;i++) {
+    const pt = heartPts[i % heartPts.length];
+    hp[i].tx = pt.tx + rand(-1.8,1.8);
+    hp[i].ty = pt.ty + rand(-1.8,1.8);
+  }
+}
+initHeartParticles();
+
+// ── Bloom / petal particles ────────────────────────────────
+const petals = [];
+function spawnBloom(cx,cy,n,fromHeart) {
+  for(let i=0;i<n;i++) {
+    const angle = rand(0,PI2);
+    const spd   = rand(0.4,2.8) * (fromHeart?1.4:1);
+    const life  = rand(fromHeart?2.5:1.5, fromHeart?6:4);
+    petals.push({
+      x: cx + rand(-6,6), y: cy + rand(-6,6),
+      vx: Math.cos(angle)*spd,
+      vy: Math.sin(angle)*spd - rand(0.3,1.2),
+      r: rand(fromHeart?2:1, fromHeart?7:4),
+      hue: rand(310,390),
+      sat: rand(60,100),
+      lit: rand(75,98),
+      a: rand(0.5,0.92),
+      life, maxLife: life,
+      rot: rand(0,PI2), rotSpd: rand(-0.04,0.04),
+      type: randInt(0,3), // 0=circle, 1=petal, 2=spark
+      gravity: rand(0.006,0.018),
+      wobble: rand(0,PI2), wobbleSpd: rand(0.02,0.06),
+    });
+  }
+}
+
+// ── Tap burst ──────────────────────────────────────────────
+function spawnTapBurst(x,y) {
+  const cx = W/2, cy = H/2 - H*0.04;
+  const onHeart = Math.hypot(x-cx,y-cy) < Math.min(W,H)*0.28;
+  spawnBloom(x,y, Math.floor(rand(onHeart?18:10, onHeart?32:20)), true);
+  // ripple
+  tapRipples.push({ x,y, r:0, maxR: rand(80,160), a:0.5, life:1 });
+}
+const tapRipples = [];
+
+// ── Ambient petal spawner ──────────────────────────────────
+let lastPetalTime = 0;
+function maybeSpawnAmbientPetals(now) {
+  if(elapsed < T.bloomStart) return;
+  const interval = isMobile ? 220 : 160;
+  if(now - lastPetalTime < interval) return;
+  lastPetalTime = now;
+  // spawn from random edge or heart area
+  const cx = W/2, cy = H/2 - H*0.04;
+  const fromHeart = Math.random() < 0.6;
+  const ox = fromHeart ? cx + rand(-60,60) : (Math.random()<0.5 ? rand(-20,W+20) : rand(0,W));
+  const oy = fromHeart ? cy + rand(-60,60) : -20;
+  spawnBloom(ox, oy, randInt(1,3), fromHeart);
+}
+
+// ── Occasional heart flash ─────────────────────────────────
+const heartFlashes = [];
+let lastFlashTime = 0;
+function maybeFlash(now) {
+  if(elapsed < T.bloomStart+1) return;
+  if(now - lastFlashTime < rand(2800,5500)) return;
+  lastFlashTime = now;
+  const cx = W/2, cy = H/2 - H*0.04;
+  heartFlashes.push({ x:cx, y:cy, r:0, maxR: rand(80,220), a:0.18, life:1 });
+}
+
+// ── Floating ambient orbs ──────────────────────────────────
+const orbs = [];
+(function initOrbs(){
+  const N = Math.floor(18*TIER);
+  for(let i=0;i<N;i++) orbs.push({
+    x: rand(0,W), y: rand(0,H),
+    r: rand(40,160),
+    hue: rand(310,370),
+    a: rand(0.02,0.07),
+    vx: rand(-0.15,0.15), vy: rand(-0.12,0.1),
+    phase: rand(0,PI2),
+  });
+})();
+
+// ── Main render ────────────────────────────────────────────
+let lastTS = 0;
+let heartProgress = 0; // 0→1 as particles gather
+let bloomActive = false;
+let bloomDone = false;
+
+function draw(ts) {
+  const dt = Math.min((ts - lastTS)/1000, 0.05);
+  lastTS = ts;
+  elapsed += dt;
+
+  // smooth parallax
+  tx = lerp(tx, mx, 0.04);
+  ty = lerp(ty, my, 0.04);
+  const px_off = (tx - W/2) * 0.018;
+  const py_off = (ty - H/2) * 0.018;
+
+  // ── BG layer ────────────────────────────────────────────
+  bgX.clearRect(0,0,W,H);
+
+  // deep gradient bg
+  const g0 = bgX.createRadialGradient(W/2,H/2,0, W/2,H/2,Math.max(W,H)*0.75);
+  g0.addColorStop(0,'#1a0912');
+  g0.addColorStop(0.5,'#0f0610');
+  g0.addColorStop(1,'#060308');
+  bgX.fillStyle = g0;
+  bgX.fillRect(0,0,W,H);
+
+  // ambient orbs
+  orbs.forEach(o => {
+    o.x += o.vx; o.y += o.vy;
+    o.phase += 0.004;
+    if(o.x < -o.r*2) o.x=W+o.r; if(o.x>W+o.r*2) o.x=-o.r;
+    if(o.y < -o.r*2) o.y=H+o.r; if(o.y>H+o.r*2) o.y=-o.r;
+    const pulse = 1 + 0.15*Math.sin(o.phase);
+    const gr = bgX.createRadialGradient(o.x,o.y,0, o.x,o.y,o.r*pulse);
+    gr.addColorStop(0,`hsla(${o.hue},70%,75%,${o.a*(0.9+0.1*Math.sin(o.phase*1.3))})`);
+    gr.addColorStop(1,'transparent');
+    bgX.fillStyle = gr;
+    bgX.beginPath();
+    bgX.arc(o.x, o.y, o.r*pulse, 0, PI2);
+    bgX.fill();
+  });
+
+  // fog particles with parallax depth
+  if(elapsed > T.fogStart) {
+    const fadeIn = clamp((elapsed - T.fogStart)/2, 0, 1);
+    fog.forEach(f => {
+      f.x += f.vx * f.speed; f.y += f.vy * f.speed;
+      f.phase += 0.008 * f.speed;
+      if(f.x<0) f.x=1; if(f.x>1) f.x=0;
+      if(f.y<-0.05) f.y=1.05; if(f.y>1.05) f.y=-0.05;
+      const depth = f.z;
+      const fx = f.x*W + px_off*(1-depth)*18;
+      const fy = f.y*H + py_off*(1-depth)*18;
+      const alpha = f.a * fadeIn * (0.7 + 0.3*Math.sin(f.phase));
+      bgX.beginPath();
+      bgX.arc(fx, fy, f.r*(0.5+depth*0.5), 0, PI2);
+      bgX.fillStyle = `hsla(${f.hue},65%,85%,${alpha})`;
+      bgX.fill();
+    });
+  }
+
+  // central glow birth
+  if(elapsed > T.lightStart) {
+    const t = clamp((elapsed - T.lightStart)/3, 0, 1);
+    const ease = easeOut3(t);
+    const cx = W/2, cy = H/2 - H*0.04;
+    const glowR = Math.min(W,H) * 0.42 * ease;
+    const glowG = bgX.createRadialGradient(cx,cy,0, cx,cy,glowR);
+    glowG.addColorStop(0,`rgba(255,210,200,${0.13*ease})`);
+    glowG.addColorStop(0.3,`rgba(255,170,180,${0.08*ease})`);
+    glowG.addColorStop(0.65,`rgba(200,120,180,${0.05*ease})`);
+    glowG.addColorStop(1,'transparent');
+    bgX.fillStyle = glowG;
+    bgX.fillRect(0,0,W,H);
+  }
+
+  // tap ripples
+  for(let i=tapRipples.length-1;i>=0;i--) {
+    const rp = tapRipples[i];
+    rp.r += 3.5; rp.a *= 0.92; rp.life -= 0.025;
+    if(rp.life<=0||rp.a<0.005) { tapRipples.splice(i,1); continue; }
+    bgX.beginPath();
+    bgX.arc(rp.x,rp.y,rp.r,0,PI2);
+    bgX.strokeStyle = `rgba(255,200,220,${rp.a})`;
+    bgX.lineWidth = 1.5;
+    bgX.stroke();
+  }
+
+  // heart flashes
+  for(let i=heartFlashes.length-1;i>=0;i--) {
+    const f = heartFlashes[i];
+    f.r += 2.2; f.a *= 0.95; f.life -= 0.02;
+    if(f.life<=0||f.a<0.003) { heartFlashes.splice(i,1); continue; }
+    const fg = bgX.createRadialGradient(f.x,f.y,0, f.x,f.y,f.r);
+    fg.addColorStop(0,`rgba(255,210,230,${f.a})`);
+    fg.addColorStop(0.5,`rgba(255,170,200,${f.a*0.4})`);
+    fg.addColorStop(1,'transparent');
+    bgX.fillStyle = fg;
+    bgX.fillRect(0,0,W,H);
+  }
+
+  // ── Heart layer ─────────────────────────────────────────
+  hX.clearRect(0,0,W,H);
+
+  if(elapsed > T.heartStart) {
+    const age = elapsed - T.heartStart;
+    const dur = T.heartEnd - T.heartStart;
+    heartProgress = clamp(age/dur, 0, 1);
+
+    const eased = easeInOut(heartProgress);
+    const cx = W/2, cy = H/2 - H*0.04;
+
+    hp.forEach((p, i) => {
+      // staggered gather: each particle starts at slightly different time
+      const delay = (i/HP_N)*0.65;
+      const local = clamp((heartProgress - delay)/(1-delay*0.5), 0, 1);
+      const localE = easeInOut(local);
+
+      // move toward target
+      p.x = lerp(p.x, p.tx, localE * 0.12 + 0.01);
+      p.y = lerp(p.y, p.ty, localE * 0.12 + 0.01);
+
+      p.phase += 0.04;
+      const twinkle = 0.6 + 0.4*Math.sin(p.phase + i*0.13);
+      const alpha = p.a * localE * twinkle;
+
+      // parallax on heart particles based on depth
+      const depth = 0.3 + 0.7*(i/HP_N);
+      const fx = p.x + px_off*(1-depth)*6;
+      const fy = p.y + py_off*(1-depth)*6;
+
+      const gr = hX.createRadialGradient(fx,fy,0, fx,fy,p.r*2.5);
+      gr.addColorStop(0,`hsla(${p.hue},${p.sat}%,${p.lit}%,${alpha})`);
+      gr.addColorStop(1,'transparent');
+      hX.fillStyle = gr;
+      hX.beginPath();
+      hX.arc(fx,fy,p.r*2.5,0,PI2);
+      hX.fill();
+    });
+
+    // heart halo
+    if(heartProgress > 0.7) {
+      const haloA = clamp((heartProgress-0.7)/0.3,0,1) * 0.22;
+      const haloR = Math.min(W,H)*0.33;
+      const haloG = hX.createRadialGradient(cx,cy,haloR*0.3, cx,cy,haloR);
+      haloG.addColorStop(0,`rgba(255,200,215,${haloA*0.5})`);
+      haloG.addColorStop(0.5,`rgba(255,160,200,${haloA})`);
+      haloG.addColorStop(1,'transparent');
+      hX.fillStyle = haloG;
+      hX.fillRect(0,0,W,H);
+    }
+  }
+
+  // ── Petals layer ─────────────────────────────────────────
+  pX.clearRect(0,0,W,H);
+
+  // bloom burst when heart is assembled
+  if(!bloomActive && elapsed > T.bloomStart) {
+    bloomActive = true;
+    const cx = W/2, cy = H/2 - H*0.04;
+    spawnBloom(cx,cy, Math.floor(90*TIER), true);
+    spawnBloom(cx,cy, Math.floor(55*TIER), true);
+  }
+
+  maybeSpawnAmbientPetals(ts);
+  maybeFlash(ts);
+
+  for(let i=petals.length-1;i>=0;i--) {
+    const p = petals[i];
+    p.wobble += p.wobbleSpd;
+    p.vx += Math.sin(p.wobble)*0.012;
+    p.vy += p.gravity;
+    p.x += p.vx; p.y += p.vy;
+    p.rot += p.rotSpd;
+    p.life -= dt/p.maxLife;
+    if(p.life<=0||p.y>H+50) { petals.splice(i,1); continue; }
+
+    const a = p.a * p.life * p.life;
+    const r = p.r * (0.7 + 0.3*p.life);
+
+    pX.save();
+    pX.translate(p.x,p.y);
+    pX.rotate(p.rot);
+    pX.globalAlpha = a;
+
+    if(p.type===0) {
+      const rg = pX.createRadialGradient(0,0,0, 0,0,r);
+      rg.addColorStop(0,`hsla(${p.hue},${p.sat}%,${p.lit}%,1)`);
+      rg.addColorStop(1,`hsla(${p.hue},${p.sat}%,${p.lit}%,0)`);
+      pX.fillStyle = rg;
+      pX.beginPath(); pX.arc(0,0,r,0,PI2); pX.fill();
+    } else if(p.type===1) {
+      // petal shape
+      pX.fillStyle = `hsla(${p.hue},${p.sat}%,${p.lit}%,1)`;
+      pX.beginPath();
+      pX.ellipse(0,-r*0.5, r*0.45, r, 0,0,PI2);
+      pX.fill();
+    } else {
+      // spark line
+      pX.strokeStyle = `hsla(${p.hue},${p.sat}%,${p.lit+10}%,1)`;
+      pX.lineWidth = r*0.35;
+      pX.lineCap = 'round';
+      pX.beginPath();
+      pX.moveTo(0,-r); pX.lineTo(0,r);
+      pX.stroke();
+    }
+    pX.restore();
+  }
+
+  // dust trail
+  for(let i=dust.length-1;i>=0;i--) {
+    const d = dust[i];
+    d.x += d.vx; d.y += d.vy; d.vy -= 0.01;
+    d.life -= d.decay;
+    if(d.life<=0) { dust.splice(i,1); continue; }
+    pX.beginPath();
+    pX.arc(d.x,d.y,d.r*d.life,0,PI2);
+    pX.fillStyle = `hsla(${d.hue},${d.sat}%,90%,${d.life*0.7})`;
+    pX.fill();
+  }
+
+  // ── Text show/hide ───────────────────────────────────────
+  if(elapsed > T.textStart) {
+    document.getElementById('mainText').classList.add('visible');
+  }
+  if(elapsed > T.sigStart) {
+    document.getElementById('signature').classList.add('visible');
+  }
+  if(elapsed > T.hintStart) {
+    document.getElementById('touch-hint').classList.add('visible');
+  }
+
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(ts => { lastTS = ts; draw(ts); });
+
+})();
+</script>
+</body>
+</html>
